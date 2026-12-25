@@ -24,17 +24,19 @@
 
 | Пакет | Назначение | Что внутри |
 |---|---|---|
-| `domain.model` | Доменные сущности и value objects | `CareerGoal`, `UserSkill`, `SkillRequirement`, `SkillGap`, `CareerTrack`, `TrackStep` |
+| `domain.model` | Доменные сущности и value objects | `CareerGoal`, `UserSkill`, `SkillRequirement`, `SkillGap`, `CareerTrack`, `TrackStep`, `SkillDependency`; перечисления `GapKind`, `Priority`, `StepType`, `StepStatus` |
 | `domain.service` | Доменные сервисы (чистая бизнес-логика) | `SkillGapCalculator`, `CareerTrackBuilder` |
 | `application.port.in` | Входящие порты (сценарии использования) | `BuildCareerTrackUseCase`, `CalculateSkillGapUseCase` |
-| `application.port.out` | Исходящие порты (зависимости от внешнего мира) | `SkillGapRepository`, `TrackRepository`, `UserProfileRepository` |
+| `application.port.out` | Исходящие порты (зависимости от внешнего мира) | `SkillGapRepository`, `TrackRepository`, `UserProfileRepository`, `SkillRequirementProvider`, `SkillDependencyProvider`, `GoalAnalysisProvider` |
 | `application.service` | Реализация входящих портов (оркестрация) | `BuildCareerTrackService`, `CalculateSkillGapService` |
-| `adapter.out.persistence` | Исходящие адаптеры (реализация портов) | `JpaSkillGapRepository`, `JpaTrackRepository`, `JpaUserProfileRepository` |
+| `adapter.in.web` | Входящие адаптеры (REST) | `SkillGapController`, `TrackController` |
+| `adapter.out.persistence` | Исходящие адаптеры (реализация портов) | `JpaSkillGapRepository`, `JpaTrackRepository`, |
+| `adapter.out.profile` | Доступ к модулю профиля (NFR-M2) | `ProfileServiceAdapter` |
+| `adapter.out.skillgap` | Доступ к модулю Skill Gap (NFR-M2) | `GoalServiceAdapter` |
+| `adapter.out.reference` | Доступ к модулю справочника (NFR-M2) | `ReferenceServiceAdapter` |
 | `adapter.out.vacancy` | Адаптер внешнего API вакансий (ACL, ADR-003) | `VacancyApiAdapter` |
 
 ---
-
-## 3. Диаграмма классов (PlantUML)
 
 ## 3. Диаграмма классов
 
@@ -64,8 +66,11 @@ classDiagram
 
         class SkillGap {
             -UUID skillId
+            -int requiredLevel
+            -int currentLevel
             -int gap
-            -int priority
+            -GapKind kind
+            -Priority priority
             +getGap() int
         }
 
@@ -79,7 +84,43 @@ classDiagram
         class TrackStep {
             -UUID id
             -UUID skillId
+            -int targetLevel
             -int order
+            -StepType type
+            -StepStatus status
+        }
+
+        class SkillDependency {
+            -UUID skillId
+            -UUID prerequisiteSkillId
+        }
+
+        class GapKind {
+            <<enumeration>>
+            MASTERED
+            IMPROVE
+            MISSING
+        }
+
+        class Priority {
+            <<enumeration>>
+            HIGH
+            MEDIUM
+            LOW
+        }
+
+        class StepType {
+            <<enumeration>>
+            SKILL_LEARNING
+            PRACTICE_PROJECT
+            INTERVIEW_PREP
+        }
+
+        class StepStatus {
+            <<enumeration>>
+            PLANNED
+            IN_PROGRESS
+            COMPLETED
         }
     }
 
@@ -90,7 +131,7 @@ classDiagram
         }
 
         class CareerTrackBuilder {
-            +build(CareerGoal goal, List~SkillGap~ gaps) CareerTrack
+            +build(CareerGoal goal, List~SkillGap~ gaps, List~SkillDependency~ dependencies) CareerTrack
         }
     }
 
@@ -112,7 +153,7 @@ classDiagram
         class SkillGapRepository {
             <<interface>>
             +findByUserAndGoal(UUID userId, UUID goalId) List~SkillGap~
-            +saveAll(List~SkillGap~ gaps) void
+            +saveAll(UUID userId, UUID goalId, List~SkillGap~ gaps) void
         }
 
         class TrackRepository {
@@ -125,6 +166,22 @@ classDiagram
             <<interface>>
             +findSkillsByUser(UUID userId) List~UserSkill~
         }
+
+        class GoalAnalysisProvider {
+            <<interface>>
+            +findGoal(UUID goalId, UUID userId) CareerGoal
+            +findGaps(UUID goalId, UUID userId) List~SkillGap~
+        }
+
+        class SkillDependencyProvider {
+            <<interface>>
+            +findBySkills(List~UUID~ skillIds) List~SkillDependency~
+        }
+
+        class SkillRequirementProvider {
+            <<interface>>
+            +findByGoal(UUID goalId) List~SkillRequirement~
+        }
     }
 
     %% ===== Сервисы приложения =====
@@ -132,12 +189,14 @@ classDiagram
         class CalculateSkillGapService {
             -UserProfileRepository userProfileRepository
             -SkillGapCalculator skillGapCalculator
+            -SkillRequirementProvider skillRequirementProvider
+            -SkillGapRepository skillGapRepository
             +execute(UUID goalId, UUID userId) List~SkillGap~
         }
 
         class BuildCareerTrackService {
-            -UserProfileRepository userProfileRepository
-            -SkillGapRepository skillGapRepository
+            -GoalAnalysisProvider goalAnalysisProvider
+            -SkillDependencyProvider skillDependencyProvider
             -TrackRepository trackRepository
             -CareerTrackBuilder careerTrackBuilder
             +execute(UUID goalId, UUID userId) CareerTrack
@@ -145,10 +204,26 @@ classDiagram
     }
 
     %% ===== Адаптеры =====
+    namespace adapter.in.web {
+        class SkillGapController
+        class TrackController
+    }
+
     namespace adapter.out.persistence {
         class JpaSkillGapRepository
         class JpaTrackRepository
-        class JpaUserProfileRepository
+    }
+
+    namespace adapter.out.profile {
+        class ProfileServiceAdapter
+    }
+
+    namespace adapter.out.skillgap {
+        class GoalServiceAdapter
+    }
+
+    namespace adapter.out.reference {
+        class ReferenceServiceAdapter
     }
 
     namespace adapter.out.vacancy {
@@ -161,13 +236,21 @@ classDiagram
 
     SkillGapRepository <|.. JpaSkillGapRepository
     TrackRepository <|.. JpaTrackRepository
-    UserProfileRepository <|.. JpaUserProfileRepository
+    UserProfileRepository <|.. ProfileServiceAdapter
+
+    GoalAnalysisProvider <|.. GoalServiceAdapter
+    SkillDependencyProvider <|.. ReferenceServiceAdapter
+    SkillRequirementProvider <|.. ReferenceServiceAdapter
 
     %% ===== Ассоциации (ссылка в поле) =====
+    SkillGapController --> CalculateSkillGapUseCase
+    TrackController --> BuildCareerTrackUseCase
+    CalculateSkillGapService --> SkillRequirementProvider
+    CalculateSkillGapService --> SkillGapRepository
     CalculateSkillGapService --> UserProfileRepository
     CalculateSkillGapService --> SkillGapCalculator
-    BuildCareerTrackService --> UserProfileRepository
-    BuildCareerTrackService --> SkillGapRepository
+    BuildCareerTrackService --> GoalAnalysisProvider
+    BuildCareerTrackService --> SkillDependencyProvider
     BuildCareerTrackService --> TrackRepository
     BuildCareerTrackService --> CareerTrackBuilder
 
@@ -178,7 +261,16 @@ classDiagram
     CareerTrackBuilder ..> CareerGoal
     CareerTrackBuilder ..> SkillGap
     CareerTrackBuilder ..> CareerTrack
+    CareerTrackBuilder ..> SkillDependency
+    SkillGap --> GapKind
+    SkillGap --> Priority
+    TrackStep --> StepType
+    TrackStep --> StepStatus
 
     %% ===== Композиция =====
     CareerTrack "1" *-- "0..*" TrackStep : contains
 ```
+
+---
+
+Динамика этих классов показана на [диаграммах последовательности](./14_Sequence_Diagrams.md).
