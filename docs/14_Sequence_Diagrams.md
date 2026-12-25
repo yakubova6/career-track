@@ -21,7 +21,7 @@
 
 [![Диаграмма последовательности: расчёт Skill Gap](sequence/14_skill_gap.png)](sequence/14_skill_gap.svg)
 
-[Открыть в SVG](sequence/14_skill_gap.svg) · [Исходник PlantUML](sequence/14_skill_gap.puml)
+[Открыть в SVG](sequence/14_skill_gap.svg)
 
 Если у пользователя нет навыка из требований, его текущий уровень считается равным 0. Освоенные навыки (`gap = 0`) тоже сохраняются: так пустой результат чтения однозначно означает, что расчёт ещё не выполнялся.
 
@@ -31,7 +31,7 @@
 
 [![Диаграмма последовательности: построение карьерного трека](sequence/14_career_track.png)](sequence/14_career_track.svg)
 
-[Открыть в SVG](sequence/14_career_track.svg) · [Исходник PlantUML](sequence/14_career_track.puml)
+[Открыть в SVG](sequence/14_career_track.svg)
 
 Новые шаги получают статус `PLANNED`. У шагов `PRACTICE_PROJECT` и `INTERVIEW_PREP` нет навыка и целевого уровня. Зависимости от уже освоенных навыков порядок не ограничивают. Если все разрывы равны 0, строится трек без шагов (состояние `Empty`).
 
