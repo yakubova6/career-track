@@ -1,0 +1,107 @@
+@startuml
+title Сценарий 2. Построение карьерного трека
+skinparam dpi 160
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontSize 14
+skinparam ParticipantPadding 8
+skinparam BoxPadding 6
+skinparam maxMessageSize 220
+autonumber
+actor "Студент" as S
+participant "Web-приложение" as Web
+box "adapter.in.web" #F4F6F8
+participant "TrackController" as C
+end box
+box "application.service" #F4F6F8
+participant "BuildCareerTrackService" as Svc
+end box
+box "domain" #F4F6F8
+participant "CareerTrackBuilder" as B
+participant "CareerTrack" as T
+participant "TrackStep" as Step
+end box
+box "adapter.out" #F4F6F8
+participant "GoalServiceAdapter" as Goals
+participant "ReferenceServiceAdapter" as Deps
+participant "JpaTrackRepository" as Tracks
+end box
+participant "GoalService" as GS
+participant "ReferenceService" as Ref
+database "База данных" as DB
+S -> Web : Построить карьерный трек
+Web -> C : POST /goals/{goalId}/track
+activate C
+C -> Svc : execute(goalId, userId)
+note over C, Svc : вызов через порт BuildCareerTrackUseCase
+activate Svc
+Svc -> Goals : findGoal(goalId, userId)
+note over Svc, Goals : порт GoalAnalysisProvider
+Goals -> GS : цель пользователя
+GS -> DB : SELECT
+DB --> GS : строка цели или пусто
+GS --> Goals : цель или пусто
+Goals --> Svc : CareerGoal или пусто
+alt цель не найдена
+Svc --> C : GoalNotFound
+C --> Web : 404 Not Found
+Web --> S : Сообщение об ошибке
+else цель найдена
+Svc -> Goals : findGaps(goalId, userId)
+Goals -> GS : результат расчёта
+GS -> DB : SELECT
+DB --> GS : строки разрывов
+GS --> Goals : разрывы
+Goals --> Svc : List<SkillGap>
+alt Skill Gap ещё не рассчитан
+Svc --> C : SkillGapNotCalculated
+C --> Web : 409 Conflict
+Web --> S : Предложение запустить анализ
+else расчёт есть
+Svc -> Deps : findBySkills(skillIds)
+note over Svc, Deps : порт SkillDependencyProvider
+Deps -> Ref : зависимости Skill - Skill
+Ref -> DB : SELECT
+DB --> Ref : строки зависимостей
+Ref --> Deps : зависимости
+Deps --> Svc : List<SkillDependency>
+Svc -> B : build(goal, gaps, dependencies)
+activate B
+B -> B : отбор IMPROVE и MISSING
+B -> B : топологическая сортировка, при равенстве по priority
+alt в зависимостях есть цикл
+B --> Svc : CyclicDependency
+Svc --> C : CyclicDependency
+C --> Web : 422 Ошибка справочника
+Web --> S : Сообщение об ошибке
+else порядок определён
+B -> T : new CareerTrack(goal.id)
+loop для каждого отобранного разрыва по порядку
+B -> Step : new TrackStep(SKILL_LEARNING, skillId, requiredLevel, order)
+Step --> B : step
+B -> T : addStep(step)
+end
+opt есть хотя бы один шаг обучения
+B -> Step : new TrackStep(PRACTICE_PROJECT, order)
+Step --> B : step
+B -> T : addStep(step)
+B -> Step : new TrackStep(INTERVIEW_PREP, order)
+Step --> B : step
+B -> T : addStep(step)
+end
+B --> Svc : CareerTrack
+Svc -> Tracks : save(track)
+note over Svc, Tracks : порт TrackRepository
+Tracks -> DB : INSERT трека и шагов
+DB --> Tracks : OK
+Tracks --> Svc : готово
+Svc --> C : CareerTrack
+C --> Web : 201 Created, трек
+Web --> S : Визуализация трека
+end
+deactivate B
+end
+end
+deactivate Svc
+deactivate C
+@enduml

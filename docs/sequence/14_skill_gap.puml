@@ -1,0 +1,74 @@
+@startuml
+title Сценарий 1. Расчёт Skill Gap
+skinparam dpi 160
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontSize 14
+skinparam ParticipantPadding 8
+skinparam BoxPadding 6
+skinparam maxMessageSize 220
+autonumber
+actor "Студент" as S
+participant "Web-приложение" as Web
+box "adapter.in.web" #F4F6F8
+participant "SkillGapController" as C
+end box
+box "application.service" #F4F6F8
+participant "CalculateSkillGapService" as Svc
+end box
+box "domain" #F4F6F8
+participant "SkillGapCalculator" as Calc
+end box
+box "adapter.out" #F4F6F8
+participant "ReferenceServiceAdapter" as Req
+participant "ProfileServiceAdapter" as Prof
+participant "JpaSkillGapRepository" as Gaps
+end box
+participant "ProfileService" as PS
+participant "ReferenceService" as Ref
+database "База данных" as DB
+S -> Web : Запустить анализ разрыва
+Web -> C : POST /goals/{goalId}/skill-gap
+activate C
+C -> Svc : execute(goalId, userId)
+note over C, Svc : вызов через порт CalculateSkillGapUseCase
+activate Svc
+Svc -> Req : findByGoal(goalId)
+note over Svc, Req : порт SkillRequirementProvider
+Req -> Ref : требования профессии для цели
+Ref -> DB : SELECT
+DB --> Ref : строки требований
+Ref --> Req : требования профессии
+Req --> Svc : List<SkillRequirement>
+alt требований нет
+Svc --> C : RequirementsNotFound
+C --> Web : 422 Недостаточно данных
+Web --> S : Сообщение об ошибке
+else требования найдены
+Svc -> Prof : findSkillsByUser(userId)
+note over Svc, Prof : порт UserProfileRepository
+Prof -> PS : навыки пользователя
+PS -> DB : SELECT
+DB --> PS : строки навыков
+PS --> Prof : навыки пользователя
+Prof --> Svc : List<UserSkill>
+Svc -> Calc : calculate(requirements, userSkills)
+activate Calc
+loop для каждого SkillRequirement
+Calc -> Calc : gap = max(0, requiredLevel - level)
+Calc -> Calc : определение kind и priority, создание SkillGap
+end
+Calc --> Svc : List<SkillGap>
+deactivate Calc
+Svc -> Gaps : saveAll(userId, goalId, gaps)
+note over Svc, Gaps : порт SkillGapRepository
+Gaps -> DB : замена прежнего расчёта
+DB --> Gaps : OK
+Gaps --> Svc : готово
+Svc --> C : List<SkillGap>
+C --> Web : 200 OK, таблица Skill Gap
+Web --> S : Показ таблицы
+end
+deactivate Svc
+deactivate C
+@enduml
